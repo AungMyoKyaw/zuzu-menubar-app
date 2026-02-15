@@ -11,9 +11,10 @@ const isDev = require("electron-is-dev");
 const menubar = require("menubar");
 
 const path = require("path");
-const url = require("url");
 
-let indexPath;
+const MENU_BAR_WIDTH = 400;
+const MENU_BAR_HEIGHT = 600;
+const APP_NAME = "ZUZU";
 
 const template = [
 	{
@@ -32,7 +33,7 @@ const template = [
 		]
 	},
 	{
-		label: "ZUZU",
+		label: APP_NAME,
 		submenu: [
 			{
 				label: "Quit",
@@ -44,80 +45,88 @@ const template = [
 ];
 
 const mb = new menubar({
-	width: 400,
-	height: 600,
+	width: MENU_BAR_WIDTH,
+	height: MENU_BAR_HEIGHT,
 	preloadWindow: true,
-	tooltip: "ZUZU",
+	tooltip: APP_NAME,
 	icon: path.join(__dirname, "../assets/zuzu.png"),
 	resizable: false
 });
 
-mb.on("ready", () => {
-	//show on starup
-	mb.showWindow();
-	mb.window.focus();
+const getIndexPath = () => {
+	if (isDev) {
+		return "http://localhost:3000/";
+	}
+	return `file://${path.join(__dirname, "../build/index.html")}`;
+};
 
-	//show noti
-	ipcMain.on("showNoti", (event, arg) => {
-		const myNoti = new Notification({
-			title: "zuzu",
-			body: arg
-		});
-		myNoti.show();
-	});
+const showNotification = (title, body) => {
+	const notification = new Notification({ title, body });
+	notification.show();
+};
 
-	//hide window
-	ipcMain.on("hideWindow", (event, arg) => {
+const toggleWindow = () => {
+	if (mb.window && mb.window.isVisible()) {
 		mb.hideWindow();
-	});
+	} else {
+		mb.showWindow();
+		mb.window.focus();
+	}
+};
 
-	//register show/hide window shortcut
-	const toggleWindow = () => {
-		if (mb.window && mb.window.isVisible()) {
-			mb.hideWindow();
-		} else {
-			mb.showWindow();
-			mb.window.focus();
-		}
-	};
-
-	const toggleWindowMac = globalShortcut.register(
+const registerShortcuts = () => {
+	const macShortcut = globalShortcut.register(
 		"CommandOrControl+shift+space",
 		toggleWindow
 	);
 
-	const toggleWindowPC = globalShortcut.register(
+	const windowsShortcut = globalShortcut.register(
 		"Super+shift+space",
 		toggleWindow
 	);
 
-	if (!toggleWindowMac || !toggleWindowPC) {
-		console.log("REGISTRATION FAIL");
+	if (!macShortcut || !windowsShortcut) {
+		// Shortcut registration failed - this could happen if another app has claimed the shortcut
 	}
+};
 
-	//enable copy and paste
+const setupIpcHandlers = () => {
+	ipcMain.on("showNoti", (event, message) => {
+		showNotification(APP_NAME, message);
+	});
+
+	ipcMain.on("hideWindow", () => {
+		mb.hideWindow();
+	});
+};
+
+mb.on("ready", () => {
+	mb.showWindow();
+	mb.window.focus();
+
+	setupIpcHandlers();
+	registerShortcuts();
+
 	Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 });
 
 mb.on("after-create-window", () => {
 	if (isDev) {
-		mb.window.webContents.openDevTools()
-		indexPath = `http://localhost:3000/`;
+		mb.window.webContents.openDevTools();
 		mb.setOption("alwaysOnTop", true);
-	} else {
-		indexPath = `file://${path.join(__dirname, "../build/index.html")}`;
 	}
-	mb.window.loadURL(indexPath);
+
+	mb.window.loadURL(getIndexPath());
 });
 
-//not quit on all window close for mac
+// Not quit on all window close for macOS
 mb.app.on("window-all-closed", () => {
-	if (process.platform != "darwin") {
+	if (process.platform !== "darwin") {
 		app.quit();
 	}
 });
 
-//unregister all shortcut
+// Unregister all shortcuts when quitting
 mb.app.on("will-quit", () => {
 	globalShortcut.unregisterAll();
 });

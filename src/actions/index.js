@@ -1,5 +1,6 @@
 import * as knayi from "knayi-myscript";
 import copy from "copy-to-clipboard";
+
 const electron = window.require("electron");
 const { ipcRenderer } = electron;
 
@@ -29,7 +30,7 @@ export const hideMessage = () => ({
 });
 
 const convertText = prevState => dispatch => {
-	let {
+	const {
 		text,
 		magic,
 		uniHeader,
@@ -39,72 +40,74 @@ const convertText = prevState => dispatch => {
 		closeWindow,
 		showNoti
 	} = prevState;
-	let zgText, uniText;
+
+	let convertedText = text;
 	let encoding;
+
 	try {
 		encoding = knayi.fontDetect(text);
 	} catch (e) {
 		encoding = "";
 	}
+
 	dispatch(startConverting());
+
 	if (magic) {
 		switch (encoding) {
-			case "zawgyi":
-				zgText = text;
-				uniText = knayi.fontConvert(text, "unicode");
-				text = `${zgHeader}\n${zgText}\n${uniHeader}\n${uniText}`;
+			case "zawgyi": {
+				const zgText = text;
+				const uniText = knayi.fontConvert(text, "unicode");
+				convertedText = `${zgHeader}\n${zgText}\n${uniHeader}\n${uniText}`;
 				break;
-			case "unicode":
-				uniText = text;
-				zgText = knayi.fontConvert(text, "zawgyi");
+			}
+			case "unicode": {
+				const uniText = text;
+				const zgText = knayi.fontConvert(text, "zawgyi");
 				if (zgFirst) {
-					text = `${zgHeader}\n${zgText}\n${uniHeader}\n${uniText}`;
+					convertedText = `${zgHeader}\n${zgText}\n${uniHeader}\n${uniText}`;
 				} else {
-					text = `${uniHeader}\n${uniText}\n${zgHeader}\n${zgText}`;
+					convertedText = `${uniHeader}\n${uniText}\n${zgHeader}\n${zgText}`;
 				}
 				break;
+			}
 			default:
 				break;
 		}
 	} else {
 		switch (encoding) {
 			case "zawgyi":
-				uniText = knayi.fontConvert(text, "unicode");
-				text = `${uniText}`;
+				convertedText = knayi.fontConvert(text, "unicode");
 				break;
 			case "unicode":
-				zgText = knayi.fontConvert(text, "zawgyi");
-				text = `${zgText}`;
+				convertedText = knayi.fontConvert(text, "zawgyi");
 				break;
 			default:
 				break;
 		}
 	}
-	dispatch(receiveConverted(text));
 
-	//switch option
+	dispatch(receiveConverted(convertedText));
+
 	if (copyToClipboard) {
-		copy(text);
+		copy(convertedText);
 		dispatch(copyText());
 	}
+
 	if (closeWindow) {
 		ipcRenderer.send("hideWindow");
 	}
-	if (showNoti && copyToClipboard) {
-		ipcRenderer.send("showNoti", "SUCCESSFULLY COPIED TO CLIPBOARD.");
-	}
+
 	if (showNoti) {
-		ipcRenderer.send("showNoti", "SUCCESSFULLY CONVERTED");
+		const message = copyToClipboard
+			? "SUCCESSFULLY COPIED TO CLIPBOARD."
+			: "SUCCESSFULLY CONVERTED";
+		ipcRenderer.send("showNoti", message);
 	}
 };
 
 const shouldConvert = state => {
 	const { isConverting, isSaving, text } = state;
-	if (isConverting || isSaving || text === "") {
-		return false;
-	} else {
-		return true;
-	}
+	return !(isConverting || isSaving || text === "");
 };
 
 export const getOption = option => ({
@@ -118,9 +121,12 @@ export const optionChange = option => (dispatch, getState) => {
 		...option
 	};
 	delete options.text;
+
 	try {
 		window.localStorage.setItem("zuzu", JSON.stringify(options));
-	} catch (e) {}
+	} catch (e) {
+		// Silently fail if localStorage is not available
+	}
 
 	dispatch({
 		type: OPTIONCHANGE,
@@ -136,7 +142,5 @@ export const textChange = text => ({
 export const convertIfNeeded = () => (dispatch, getState) => {
 	if (shouldConvert(getState())) {
 		dispatch(convertText(getState()));
-	} else {
-		console.log("SHOULD NOT BE CONVERTED");
 	}
 };
